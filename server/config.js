@@ -13,9 +13,11 @@ const MODELS_IMAGE_DIR = path.join(ROOT_DIR, "models", "image");
 const DATA_DIR = path.join(ROOT_DIR, "data");
 const CHATS_DIR = path.join(DATA_DIR, "chats");
 const OUTPUTS_DIR = path.join(DATA_DIR, "outputs");
+const CHARACTERS_DIR = path.join(DATA_DIR, "characters");
+const CHARACTER_AVATARS_DIR = path.join(CHARACTERS_DIR, "avatars");
 const SETTINGS_PATH = path.join(DATA_DIR, "settings.json");
 
-for (const dir of [MODELS_LLM_DIR, MODELS_IMAGE_DIR, DATA_DIR, CHATS_DIR, OUTPUTS_DIR]) {
+for (const dir of [MODELS_LLM_DIR, MODELS_IMAGE_DIR, DATA_DIR, CHATS_DIR, OUTPUTS_DIR, CHARACTERS_DIR, CHARACTER_AVATARS_DIR]) {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -103,6 +105,8 @@ module.exports = {
   DATA_DIR,
   CHATS_DIR,
   OUTPUTS_DIR,
+  CHARACTERS_DIR,
+  CHARACTER_AVATARS_DIR,
   SETTINGS_PATH,
   PORT,
   HOST,

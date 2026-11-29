@@ -48,6 +48,14 @@ export const saveChat = (chat) =>
 export const deleteChat = (id) =>
   apiFetch(`/api/chats/${encodeURIComponent(id)}`, { method: "DELETE" });
 
+export const listCharacters = () => apiFetch("/api/characters");
+export const saveCharacter = (character) =>
+  apiFetch("/api/characters", { method: "POST", body: JSON.stringify(character) });
+export const deleteCharacter = (id) =>
+  apiFetch(`/api/characters/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const uploadCharacterAvatar = (dataUrl) =>
+  apiFetch("/api/characters/avatar", { method: "POST", body: JSON.stringify({ dataUrl }) });
+
 export const listOutputs = () => apiFetch("/api/outputs");
 export const deleteOutput = (id) =>
   apiFetch(`/api/outputs/${encodeURIComponent(id)}`, { method: "DELETE" });

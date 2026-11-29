@@ -1,13 +1,24 @@
 import { useState, useEffect, useRef } from "react";
 import katex from "katex";
-import { Plus, Trash2, Send, Square, History, Brain } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  Send,
+  Square,
+  History,
+  Brain,
+  Settings2,
+  UserPlus,
+} from "lucide-react";
 import {
   listChats,
   getChat,
   saveChat,
   deleteChat,
+  listCharacters,
   streamChatCompletion,
 } from "../services/api";
+import CharacterModal from "./CharacterModal";
 
 function renderFormattedText(text) {
   if (!text) return null;
@@ -49,8 +60,15 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
   const [error, setError] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
 
+  const [characters, setCharacters] = useState([]);
+  const [activeCharacterId, setActiveCharacterId] = useState("");
+  const [modalCharacter, setModalCharacter] = useState(undefined); // undefined = closed, null = new, object = edit
+
   const abortRef = useRef(null);
   const bottomRef = useRef(null);
+
+  const activeCharacter =
+    characters.find((c) => c.id === activeCharacterId) || characters[0] || null;
 
   useEffect(() => {
     if (!selectedModelId && llmModels.length > 0) {
@@ -65,8 +83,24 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
     } catch (_) {}
   };
 
+  const refreshCharacters = async (preferId) => {
+    try {
+      const res = await listCharacters();
+      const list = res.characters || [];
+      setCharacters(list);
+      if (preferId && list.some((c) => c.id === preferId)) {
+        setActiveCharacterId(preferId);
+      } else if (list.length > 0) {
+        setActiveCharacterId((prev) =>
+          prev && list.some((c) => c.id === prev) ? prev : list[0].id
+        );
+      }
+    } catch (_) {}
+  };
+
   useEffect(() => {
     refreshChats();
+    refreshCharacters();
   }, []);
 
   useEffect(() => {
@@ -86,6 +120,9 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
       setCurrentChatId(data.id);
       setMessages(data.messages || []);
       if (data.modelId) setSelectedModelId(data.modelId);
+      if (data.characterId && characters.some((c) => c.id === data.characterId)) {
+        setActiveCharacterId(data.characterId);
+      }
       setHistoryOpen(false);
     } catch (err) {
       setError(err.message);
@@ -101,14 +138,28 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
     refreshChats();
   };
 
+  const handleCharacterChange = (newId) => {
+    setActiveCharacterId(newId);
+    if (messages.length > 0) {
+      setCurrentChatId(null);
+      setMessages([]);
+    }
+    setError("");
+  };
+
   const handleSend = async (e) => {
     e?.preventDefault();
     const text = input.trim();
     if (!text || isStreaming) return;
     setError("");
 
+    const baseMessages =
+      messages.length === 0 && activeCharacter?.greeting
+        ? [{ role: "assistant", content: activeCharacter.greeting }]
+        : messages;
+
     const userMsg = { role: "user", content: text };
-    const nextMessages = [...messages, userMsg];
+    const nextMessages = [...baseMessages, userMsg];
     setMessages([...nextMessages, { role: "assistant", content: "", reasoning: "" }]);
     setInput("");
     setIsStreaming(true);
@@ -117,8 +168,10 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
     abortRef.current = controller;
 
     try {
+      const systemContent =
+        activeCharacter?.systemPrompt?.trim() || "You are a helpful AI assistant.";
       const apiMessages = [
-        { role: "system", content: "You are a helpful AI assistant." },
+        { role: "system", content: systemContent },
         ...nextMessages.map((m) => ({ role: m.role, content: m.content })),
       ];
 
@@ -147,10 +200,12 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
       ];
       setMessages(finalMessages);
 
+      const titlePrefix = activeCharacter?.name ? `[${activeCharacter.name}] ` : "";
       const saved = await saveChat({
         id: currentChatId || undefined,
-        title: nextMessages[0]?.content?.slice(0, 48) || "New Chat",
+        title: `${titlePrefix}${userMsg.content}`.slice(0, 48),
         modelId: selectedModelId,
+        characterId: activeCharacter?.id || null,
         messages: finalMessages,
       });
       setCurrentChatId(saved.id);
@@ -170,6 +225,9 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
     abortRef.current?.abort();
   };
 
+  const avatarSrc = activeCharacter?.avatarUrl || "/avatars/default-companion.png";
+  const charName = activeCharacter?.name || "AI Companion";
+
   return (
     <div className="chat-layout">
       <div className={`chat-history-panel ${historyOpen ? "open-mobile" : ""}`}>
@@ -177,7 +235,11 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
           <Plus size={16} /> New Chat
         </button>
         <div className="chat-list">
-          {chats.length === 0 && <div className="muted" style={{ padding: 8 }}>No saved chats yet.</div>}
+          {chats.length === 0 && (
+            <div className="muted" style={{ padding: 8 }}>
+              No saved chats yet.
+            </div>
+          )}
           {chats.map((c) => (
             <div
               key={c.id}
@@ -209,60 +271,135 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
             >
               <History size={14} /> Chats
             </button>
+
+            <div className="char-bar-pill">
+              <img src={avatarSrc} alt={charName} className="char-avatar-sm" />
+              <select
+                className="select char-select"
+                value={activeCharacter?.id || ""}
+                onChange={(e) => handleCharacterChange(e.target.value)}
+                title="대화할 캐릭터 선택"
+              >
+                {characters.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-sm char-icon-btn"
+                onClick={() => activeCharacter && setModalCharacter(activeCharacter)}
+                title="현재 캐릭터 설정 편집"
+                disabled={!activeCharacter}
+              >
+                <Settings2 size={14} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm char-icon-btn"
+                onClick={() => setModalCharacter(null)}
+                title="새 캐릭터 만들기"
+              >
+                <UserPlus size={14} />
+              </button>
+            </div>
+          </div>
+
+          <div className="topbar-group">
             <select
               className="select"
-              style={{ width: "auto", minWidth: 200, maxWidth: 340, padding: "6px 10px" }}
+              style={{ width: "auto", minWidth: 160, maxWidth: 260, padding: "6px 10px" }}
               value={selectedModelId}
               onChange={(e) => setSelectedModelId(e.target.value)}
             >
-              {llmModels.length === 0 && <option value="">No GGUF models in models/llm/</option>}
+              {llmModels.length === 0 && (
+                <option value="">No GGUF models in models/llm/</option>
+              )}
               {llmModels.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.name}
                 </option>
               ))}
             </select>
-          </div>
 
-          <button
-            type="button"
-            className={`btn btn-sm ${enableThinking ? "btn-primary" : ""}`}
-            onClick={() => setEnableThinking((v) => !v)}
-            title="Toggle model reasoning/thinking output"
-          >
-            <Brain size={14} /> Thinking: {enableThinking ? "ON" : "OFF"}
-          </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${enableThinking ? "btn-primary" : ""}`}
+              onClick={() => setEnableThinking((v) => !v)}
+              title="Toggle model reasoning/thinking output"
+            >
+              <Brain size={14} /> Thinking: {enableThinking ? "ON" : "OFF"}
+            </button>
+          </div>
         </div>
 
         <div className="chat-messages">
           {messages.length === 0 && (
-            <div style={{ margin: "auto", textAlign: "center", maxWidth: 420 }}>
-              <h3 style={{ marginBottom: 6 }}>Local Uncensored AI</h3>
-              <p className="muted">
-                프롬프트를 입력하면 선택된 로컬 GGUF 모델이 자동으로 로드되어 스트리밍으로 응답합니다.
-              </p>
+            <div className="char-hero">
+              <img src={avatarSrc} alt={charName} className="char-avatar-hero" />
+              <h3 className="char-hero-name">{charName}</h3>
+              {activeCharacter?.tagline && (
+                <p className="muted char-hero-tagline">{activeCharacter.tagline}</p>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => activeCharacter && setModalCharacter(activeCharacter)}
+                style={{ marginTop: 4 }}
+              >
+                <Settings2 size={13} /> 캐릭터 프롬프트 · 프로필 편집
+              </button>
+
+              {activeCharacter?.greeting && (
+                <div className="char-greeting-wrap">
+                  <div className="msg-row assistant" style={{ maxWidth: "100%" }}>
+                    <div className="msg-assistant-layout">
+                      <img src={avatarSrc} alt={charName} className="char-avatar-msg" />
+                      <div className="msg-assistant-body">
+                        <span className="char-msg-name">{charName}</span>
+                        <div className="msg-bubble">{activeCharacter.greeting}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {messages.map((m, idx) => (
             <div key={idx} className={`msg-row ${m.role}`}>
-              {m.role === "assistant" && m.reasoning && (
-                <details className="thinking-box">
-                  <summary>Thinking Process</summary>
-                  <div className="thinking-text">{m.reasoning}</div>
-                </details>
-              )}
-              <div className="msg-bubble">
-                {m.content ? (
-                  renderFormattedText(m.content)
-                ) : (
-                  <span className="muted">{isStreaming && idx === messages.length - 1 ? "Thinking / Generating..." : ""}</span>
-                )}
-              </div>
-              {m.timings?.predicted_per_second && (
-                <span className="muted" style={{ fontSize: 11 }}>
-                  {m.timings.predicted_per_second.toFixed(1)} tok/s
-                </span>
+              {m.role === "assistant" ? (
+                <div className="msg-assistant-layout">
+                  <img src={avatarSrc} alt={charName} className="char-avatar-msg" />
+                  <div className="msg-assistant-body">
+                    <span className="char-msg-name">{charName}</span>
+                    {m.reasoning && (
+                      <details className="thinking-box">
+                        <summary>Thinking Process</summary>
+                        <div className="thinking-text">{m.reasoning}</div>
+                      </details>
+                    )}
+                    <div className="msg-bubble">
+                      {m.content ? (
+                        renderFormattedText(m.content)
+                      ) : (
+                        <span className="muted">
+                          {isStreaming && idx === messages.length - 1
+                            ? "생각하고 답장을 적는 중..."
+                            : ""}
+                        </span>
+                      )}
+                    </div>
+                    {m.timings?.predicted_per_second && (
+                      <span className="muted" style={{ fontSize: 11 }}>
+                        {m.timings.predicted_per_second.toFixed(1)} tok/s
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="msg-bubble">{renderFormattedText(m.content)}</div>
               )}
             </div>
           ))}
@@ -280,7 +417,7 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
             className="textarea"
             style={{ minHeight: 44, maxHeight: 160 }}
             rows={2}
-            placeholder="메시지를 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)"
+            placeholder={`${charName}에게 메시지 보내기... (Enter 전송, Shift+Enter 줄바꿈)`}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -295,12 +432,34 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
               <Square size={16} /> Stop
             </button>
           ) : (
-            <button type="submit" className="btn btn-primary" disabled={!input.trim() || llmModels.length === 0}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={!input.trim() || llmModels.length === 0}
+            >
               <Send size={16} /> Send
             </button>
           )}
         </form>
       </div>
+
+      {modalCharacter !== undefined && (
+        <CharacterModal
+          character={modalCharacter}
+          canDelete={characters.length > 1}
+          onClose={() => setModalCharacter(undefined)}
+          onSaved={(saved) => {
+            setModalCharacter(undefined);
+            refreshCharacters(saved.id);
+          }}
+          onDeleted={() => {
+            setModalCharacter(undefined);
+            setCurrentChatId(null);
+            setMessages([]);
+            refreshCharacters();
+          }}
+        />
+      )}
     </div>
   );
 }

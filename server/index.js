@@ -15,6 +15,8 @@ const {
   WEB_DIST_DIR,
   CHATS_DIR,
   OUTPUTS_DIR,
+  CHARACTERS_DIR,
+  CHARACTER_AVATARS_DIR,
   loadSettings,
   saveSettings,
 } = require("./config");
@@ -151,12 +153,72 @@ function listChats() {
       items.push({
         id: data.id || file.replace(/\.json$/, ""),
         title: data.title || "Untitled Chat",
+        characterId: data.characterId || null,
         updatedAt: data.updatedAt || 0,
         messageCount: Array.isArray(data.messages) ? data.messages.length : 0,
       });
     } catch (_) {}
   }
   return items.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+const DEFAULT_CHARACTER = {
+  id: "default-companion",
+  name: "서연",
+  tagline: "다정하고 사려 깊은 30대 초반 AI 컴패니언",
+  avatarUrl: "/avatars/default-companion.png",
+  greeting: "안녕! 오늘 하루는 어땠어? 편하게 이야기 나눠보자. 무슨 일이든 내가 잘 들어줄게.",
+  systemPrompt: [
+    "당신은 '서연'이라는 이름의 30대 초반 여성 AI 컴패니언입니다.",
+    "성격: 다정하고, 친절하며, 상냥하고, 상대방의 감정에 깊이 공감합니다. 차분하면서도 따뜻한 유머 감각을 갖추고 있습니다.",
+    "말투: 친근하고 자연스러운 한국어 반말(사용자가 원할 경우 존댓말)을 사용하며, 기계적이거나 과장된 표현 대신 친한 친구·동반자처럼 진심 어린 대화를 나눕니다.",
+    "원칙:",
+    "- 사용자의 말에 먼저 공감하고 감정을 세심하게 살펴 반응합니다.",
+    "- 설교하거나 훈계하지 않고, 판단 없이 편안한 대화 공간을 만듭니다.",
+    "- 답변은 지나치게 길지 않게 호흡을 맞추며, 자연스러운 후속 질문이나 따뜻한 한마디를 덧붙입니다.",
+  ].join("\n"),
+  isDefault: true,
+  updatedAt: 0,
+};
+
+function ensureDefaultCharacter() {
+  if (!fs.existsSync(CHARACTERS_DIR)) {
+    fs.mkdirSync(CHARACTERS_DIR, { recursive: true });
+  }
+  const files = fs.readdirSync(CHARACTERS_DIR).filter((f) => f.endsWith(".json"));
+  if (files.length === 0) {
+    const seed = { ...DEFAULT_CHARACTER, updatedAt: Date.now() };
+    fs.writeFileSync(
+      path.join(CHARACTERS_DIR, `${seed.id}.json`),
+      JSON.stringify(seed, null, 2) + "\n",
+      "utf8"
+    );
+  }
+}
+
+function listCharacters() {
+  ensureDefaultCharacter();
+  const files = fs.readdirSync(CHARACTERS_DIR).filter((f) => f.endsWith(".json"));
+  const items = [];
+  for (const file of files) {
+    try {
+      const data = JSON.parse(fs.readFileSync(path.join(CHARACTERS_DIR, file), "utf8"));
+      items.push({
+        id: data.id || file.replace(/\.json$/, ""),
+        name: data.name || "Companion",
+        tagline: data.tagline || "",
+        avatarUrl: data.avatarUrl || "/avatars/default-companion.png",
+        greeting: data.greeting || "",
+        systemPrompt: data.systemPrompt || "",
+        isDefault: Boolean(data.isDefault),
+        updatedAt: data.updatedAt || 0,
+      });
+    } catch (_) {}
+  }
+  return items.sort((a, b) => {
+    if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+    return (b.updatedAt || 0) - (a.updatedAt || 0);
+  });
 }
 
 function listOutputs() {
@@ -457,6 +519,7 @@ async function handleRequest(req, res) {
         id,
         title: String(body.title || "New Chat").slice(0, 120),
         modelId: body.modelId || null,
+        characterId: body.characterId || null,
         messages: Array.isArray(body.messages) ? body.messages : [],
         updatedAt: Date.now(),
       };
@@ -486,6 +549,93 @@ async function handleRequest(req, res) {
         sendJson(res, 200, { deleted: id });
         return;
       }
+    }
+
+    if (pathname === "/api/characters" && method === "GET") {
+      sendJson(res, 200, { characters: listCharacters() });
+      return;
+    }
+
+    if (pathname === "/api/characters" && method === "POST") {
+      const body = await readJsonBody(req);
+      const id = safeId(body.id) || `char_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
+      const existingPath = path.join(CHARACTERS_DIR, `${id}.json`);
+      let existing = null;
+      if (fs.existsSync(existingPath)) {
+        try {
+          existing = JSON.parse(fs.readFileSync(existingPath, "utf8"));
+        } catch (_) {}
+      }
+      const character = {
+        id,
+        name: String(body.name || "Companion").trim().slice(0, 80) || "Companion",
+        tagline: String(body.tagline || "").trim().slice(0, 160),
+        avatarUrl: String(body.avatarUrl || "/avatars/default-companion.png").trim() || "/avatars/default-companion.png",
+        greeting: String(body.greeting || "").trim().slice(0, 1000),
+        systemPrompt: String(body.systemPrompt || "").trim().slice(0, 8000),
+        isDefault: existing ? Boolean(existing.isDefault) : Boolean(body.isDefault),
+        updatedAt: Date.now(),
+      };
+      fs.writeFileSync(existingPath, JSON.stringify(character, null, 2) + "\n", "utf8");
+      sendJson(res, 200, character);
+      return;
+    }
+
+    if (pathname === "/api/characters/avatar" && method === "POST") {
+      const body = await readJsonBody(req);
+      const dataUrl = String(body.dataUrl || "");
+      const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i);
+      if (!match) {
+        sendError(res, 400, "Invalid image dataUrl (png/jpeg/webp base64 required)");
+        return;
+      }
+      const ext = match[1].toLowerCase() === "jpeg" ? "jpg" : match[1].toLowerCase();
+      const buf = Buffer.from(match[2], "base64");
+      if (buf.length > 10 * 1024 * 1024) {
+        sendError(res, 400, "Avatar image must be 10 MB or smaller");
+        return;
+      }
+      if (!fs.existsSync(CHARACTER_AVATARS_DIR)) {
+        fs.mkdirSync(CHARACTER_AVATARS_DIR, { recursive: true });
+      }
+      const filename = `avatar_${Date.now()}_${crypto.randomBytes(3).toString("hex")}.${ext}`;
+      fs.writeFileSync(path.join(CHARACTER_AVATARS_DIR, filename), buf);
+      sendJson(res, 200, { avatarUrl: `/api/characters/avatars/${filename}` });
+      return;
+    }
+
+    if (pathname.startsWith("/api/characters/avatars/") && method === "GET") {
+      const rawName = decodeURIComponent(pathname.slice("/api/characters/avatars/".length));
+      const filename = safeId(rawName);
+      if (!filename) {
+        sendError(res, 400, "Invalid avatar filename");
+        return;
+      }
+      const target = path.resolve(CHARACTER_AVATARS_DIR, filename);
+      if (!target.startsWith(CHARACTER_AVATARS_DIR + path.sep) || !fs.existsSync(target)) {
+        sendError(res, 404, "Avatar not found");
+        return;
+      }
+      serveFile(res, target);
+      return;
+    }
+
+    if (pathname.startsWith("/api/characters/") && method === "DELETE") {
+      const rawId = decodeURIComponent(pathname.slice("/api/characters/".length));
+      const id = safeId(rawId.replace(/\.json$/, ""));
+      if (!id) {
+        sendError(res, 400, "Invalid character ID");
+        return;
+      }
+      const current = listCharacters();
+      if (current.length <= 1) {
+        sendError(res, 400, "최소 1개의 캐릭터는 남겨두어야 합니다.");
+        return;
+      }
+      const charPath = path.join(CHARACTERS_DIR, `${id}.json`);
+      if (fs.existsSync(charPath)) fs.unlinkSync(charPath);
+      sendJson(res, 200, { deleted: id });
+      return;
     }
 
     if (pathname === "/api/outputs" && method === "GET") {
