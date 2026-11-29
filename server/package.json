@@ -1,0 +1,11 @@
+{
+  "name": "local-uncensored-ai-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "Linux + NVIDIA inference gateway server for Local Uncensored AI",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  }
+}
