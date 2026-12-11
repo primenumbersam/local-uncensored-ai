@@ -4,6 +4,47 @@
 
 ---
 
+## 0. 일상 운용 가이드: Tailscale & 서버 켜기 / 끄기
+
+모바일 PWA 등에서 원격으로 사용할 때의 기본 기동·종료 절차입니다. (최초 1회 `./scripts/setup-tailscale.sh` 설정 완료 기준)
+
+### 켜기 (Start)
+
+```bash
+# 1. Tailscale VPN 켜기 (이미 연결되어 있으면 생략 가능)
+sudo tailscale up
+
+# 2. Tailscale Serve HTTPS 프록시 확인 (비어 있으면 다시 등록)
+tailscale serve status
+# 필요 시: sudo tailscale serve --bg http://127.0.0.1:3000
+
+# 3. 통합 게이트웨이 + 웹 UI 서버 실행 (포트 3000)
+cd /home/sam/local-uncensored-ai
+./scripts/start.sh
+```
+
+> 터미널을 닫아도 서버를 계속 유지하려면 백그라운드로 실행합니다:
+> ```bash
+> nohup ./scripts/start.sh > /tmp/local-uncensored-ai.log 2>&1 &
+> ```
+
+### 끄기 (Stop)
+
+```bash
+# 1. 통합 서버 종료
+# - 포그라운드 실행 중이면 Ctrl + C
+# - 백그라운드 실행 중이면 아래 명령으로 종료 (하위 llama-server / sd-server 함께 종료)
+pkill -f "node.*server/index.js"
+
+# 2. (선택) Tailscale Serve HTTPS 프록시만 비활성화 (VPN 연결은 유지)
+sudo tailscale serve reset
+
+# 3. (선택) Tailscale VPN 연결 자체를 완전히 끄기
+sudo tailscale down
+```
+
+---
+
 ## 1. PC 하드웨어 및 OS 사양
 
 > 확인 일시: 2026-11-27

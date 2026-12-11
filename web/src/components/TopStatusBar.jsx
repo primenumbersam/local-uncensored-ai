@@ -38,17 +38,13 @@ export default function TopStatusBar({ status, onUnloadLlm, onUnloadImage }) {
             <span>Idle (VRAM Free)</span>
           </div>
         )}
-
-        <span className="badge">
-          VRAM: {status?.vramMode === "concurrent" ? "Concurrent" : "Exclusive"}
-        </span>
       </div>
 
-      <div className="topbar-group">
+      <div className="topbar-group topbar-gpu-group">
         {gpu?.available ? (
-          <div className="pill" title={gpu.name}>
-            <Cpu size={14} />
-            <span>{gpu.name.replace("NVIDIA GeForce ", "")}</span>
+          <div className="pill gpu-pill" title={gpu.name}>
+            <Cpu size={14} className="gpu-icon" />
+            <span className="gpu-name">{gpu.name.replace("NVIDIA GeForce ", "")}</span>
             <div className="vram-bar-wrap">
               <div className="vram-bar-fill" style={{ width: `${Math.min(100, gpu.memPct || 0)}%` }} />
             </div>
@@ -60,8 +56,8 @@ export default function TopStatusBar({ status, onUnloadLlm, onUnloadImage }) {
             {gpu.powerW != null && <span>· {gpu.powerW.toFixed(0)}W</span>}
           </div>
         ) : (
-          <div className="pill">
-            <Cpu size={14} />
+          <div className="pill gpu-pill">
+            <Cpu size={14} className="gpu-icon" />
             <span>GPU N/A</span>
           </div>
         )}

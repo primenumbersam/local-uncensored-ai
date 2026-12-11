@@ -72,7 +72,9 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
 
   useEffect(() => {
     if (!selectedModelId && llmModels.length > 0) {
-      setSelectedModelId(status?.engines?.llm?.modelId || llmModels[0].id);
+      const preferred =
+        llmModels.find((m) => /qwen/i.test(m.id || m.name)) || llmModels[0];
+      setSelectedModelId(status?.engines?.llm?.modelId || preferred.id);
     }
   }, [llmModels, selectedModelId, status?.engines?.llm?.modelId]);
 
@@ -306,10 +308,9 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
             </div>
           </div>
 
-          <div className="topbar-group">
+          <div className="topbar-group chat-model-group">
             <select
-              className="select"
-              style={{ width: "auto", minWidth: 160, maxWidth: 260, padding: "6px 10px" }}
+              className="select chat-model-select"
               value={selectedModelId}
               onChange={(e) => setSelectedModelId(e.target.value)}
             >
@@ -325,7 +326,7 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
 
             <button
               type="button"
-              className={`btn btn-sm ${enableThinking ? "btn-primary" : ""}`}
+              className={`btn btn-sm chat-thinking-btn ${enableThinking ? "btn-primary" : ""}`}
               onClick={() => setEnableThinking((v) => !v)}
               title="Toggle model reasoning/thinking output"
             >
@@ -434,10 +435,12 @@ export default function ChatView({ llmModels, settings, status, onStatusRefresh 
           ) : (
             <button
               type="submit"
-              className="btn btn-primary"
+              className="btn btn-primary chat-send-btn"
               disabled={!input.trim() || llmModels.length === 0}
+              aria-label="Send"
+              title="Send"
             >
-              <Send size={16} /> Send
+              <Send size={16} />
             </button>
           )}
         </form>

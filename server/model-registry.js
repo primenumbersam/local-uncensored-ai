@@ -170,9 +170,14 @@ function listImageModels() {
   return models.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function pickDefaultLlmModel(models) {
+  if (!models || models.length === 0) return null;
+  return models.find((m) => /qwen/i.test(m.id || m.name)) || models[0];
+}
+
 function getLlmModel(id) {
   const models = listLlmModels();
-  if (!id) return models[0] || null;
+  if (!id) return pickDefaultLlmModel(models);
   return models.find((m) => m.id === id) || null;
 }
 
